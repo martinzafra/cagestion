@@ -108,6 +108,13 @@ export default function RevenuePage() {
     }
   };
 
+  // Cleaning&Laundry and Other are typed as a direct subtotal, stored with
+  // commission_percentage pinned to 100 (see isDirectSubtotalItem below).
+  const isDirectItemId = (invoiceItemId: string) => {
+    const name = invoiceItems.find((i) => i.id === invoiceItemId)?.name;
+    return name === 'Cleaning&Laundry' || name === 'Other';
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -125,7 +132,9 @@ export default function RevenuePage() {
         booking_id: formData.booking_id,
         invoice_item_id: formData.invoice_item_id,
         total_services: formData.total_services,
-        commission_percentage: formData.commission_percentage,
+        commission_percentage: isDirectItemId(formData.invoice_item_id)
+          ? 100
+          : formData.commission_percentage,
         vat: formData.vat || 0,
         issued: formData.issued,
         attachment_url: formData.attachment_url || null,
@@ -189,7 +198,7 @@ export default function RevenuePage() {
       booking_id: rev.booking_id,
       invoice_item_id: rev.invoice_item_id,
       total_services: rev.total_services,
-      commission_percentage: rev.commission_percentage,
+      commission_percentage: isDirectItemId(rev.invoice_item_id) ? 100 : rev.commission_percentage,
       vat: rev.vat || 0,
       issued: rev.issued,
       attachment_url: rev.attachment_url || '',
@@ -479,8 +488,9 @@ export default function RevenuePage() {
                   onChange={(e) => {
                     const apt = apartments.find((a) => a.id === e.target.value);
                     setFormData((prev) => {
-                      const commission_percentage =
-                        apt?.commission_percentage ?? prev.commission_percentage;
+                      const commission_percentage = isDirectItemId(prev.invoice_item_id)
+                        ? 100
+                        : apt?.commission_percentage ?? prev.commission_percentage;
                       return {
                         ...prev,
                         apartment_id: e.target.value,
@@ -511,8 +521,9 @@ export default function RevenuePage() {
                       : undefined;
                     setFormData((prev) => {
                       const apartment_id = booking ? booking.apartment_id : prev.apartment_id;
-                      const commission_percentage =
-                        apt?.commission_percentage ?? prev.commission_percentage;
+                      const commission_percentage = isDirectItemId(prev.invoice_item_id)
+                        ? 100
+                        : apt?.commission_percentage ?? prev.commission_percentage;
                       const total_services = booking
                         ? round2(booking.guest_total_amount ?? 0)
                         : prev.total_services;
