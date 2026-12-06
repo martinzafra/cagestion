@@ -108,6 +108,38 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({
       days.push(new Date(monthDate.getFullYear(), monthDate.getMonth(), i));
     }
 
+    // Each apartment keeps the same row (lane) across a whole calendar week,
+    // so a bar stays level from one day to the next even when another
+    // apartment's booking starts or ends mid-week. Days where an apartment
+    // has nothing get an empty spacer in its lane.
+    const segmentsByIdx = days.map((date) => (date ? getSegmentsForDate(date) : []));
+    const laneKeysByIdx = segmentsByIdx.map((segs) => {
+      const seen = new Map<string, number>();
+      return segs.map((seg) => {
+        const aptId = seg.type === 'split' ? seg.outBooking.apartment_id : seg.booking.apartment_id;
+        const n = seen.get(aptId) ?? 0;
+        seen.set(aptId, n + 1);
+        return `${aptId}#${n}`;
+      });
+    });
+    const weekLanes: string[][] = [];
+    for (let start = 0; start < days.length; start += 7) {
+      const keys = new Set<string>();
+      for (let i = start; i < Math.min(start + 7, days.length); i++) {
+        laneKeysByIdx[i].forEach((k) => keys.add(k));
+      }
+      weekLanes.push(
+        Array.from(keys).sort((a, b) => {
+          const [aptA, nA] = a.split('#');
+          const [aptB, nB] = b.split('#');
+          return (
+            (apartmentOrder.get(aptA) ?? 0) - (apartmentOrder.get(aptB) ?? 0) ||
+            Number(nA) - Number(nB)
+          );
+        })
+      );
+    }
+
     const monthName = monthDate.toLocaleDateString('en-US', {
       month: 'long',
       year: 'numeric',
@@ -132,7 +164,9 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({
         </div>
         <div className="grid grid-cols-7 gap-px bg-gray-200 p-px">
           {days.map((date, idx) => {
-            const segments = date ? getSegmentsForDate(date) : [];
+            const segments = segmentsByIdx[idx];
+            const laneKeys = laneKeysByIdx[idx];
+            const lanes = weekLanes[Math.floor(idx / 7)];
             const isToday = date && toDateKey(date) === todayKey;
 
             return (
@@ -152,14 +186,18 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({
                       {date.getDate()}
                     </div>
                     <div className="space-y-0.5">
-                      {segments.map((seg) => {
+                      {lanes.map((laneKey) => {
+                        const seg = segments[laneKeys.indexOf(laneKey)];
+                        if (!seg) {
+                          return <div key={`lane-${laneKey}`} className="h-[18px]" />;
+                        }
                         if (seg.type === 'split') {
                           const outColor = colorMap.get(seg.outBooking.apartment_id);
                           const inColor = colorMap.get(seg.inBooking.apartment_id);
                           return (
                             <div
                               key={`${seg.outBooking.id}-${seg.inBooking.id}`}
-                              className="flex h-[15px] -mx-1"
+                              className="flex h-[18px] -mx-1"
                             >
                               <div
                                 title={`Check-out: ${seg.outBooking.apartment?.name || ''} - ${seg.outBooking.guest_name}`}
@@ -195,7 +233,7 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({
                           <div
                             key={b.id}
                             title={`${b.apartment?.name || ''} - ${b.guest_name}`}
-                            className={`text-[9px] font-semibold leading-[15px] truncate -mx-1 border-t-[1.5px] border-b-[1.5px] ${roleClasses} ${
+                            className={`h-[18px] text-[9px] font-semibold leading-[15px] truncate -mx-1 border-t-[1.5px] border-b-[1.5px] ${roleClasses} ${
                               color?.chip || 'bg-gray-100 text-gray-800'
                             } ${color?.border || 'border-gray-400'}`}
                           >
