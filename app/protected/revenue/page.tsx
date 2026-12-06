@@ -488,8 +488,13 @@ export default function RevenuePage() {
                   onChange={(e) => {
                     const apt = apartments.find((a) => a.id === e.target.value);
                     setFormData((prev) => {
+                      // An existing entry keeps the % it was saved with, so a
+                      // later change to the apartment's % in Inventory never
+                      // rewrites old invoices.
                       const commission_percentage = isDirectItemId(prev.invoice_item_id)
                         ? 100
+                        : editingRevenueId
+                        ? prev.commission_percentage
                         : apt?.commission_percentage ?? prev.commission_percentage;
                       return {
                         ...prev,
@@ -523,6 +528,8 @@ export default function RevenuePage() {
                       const apartment_id = booking ? booking.apartment_id : prev.apartment_id;
                       const commission_percentage = isDirectItemId(prev.invoice_item_id)
                         ? 100
+                        : editingRevenueId
+                        ? prev.commission_percentage
                         : apt?.commission_percentage ?? prev.commission_percentage;
                       const total_services = booking
                         ? round2(booking.guest_total_amount ?? 0)
