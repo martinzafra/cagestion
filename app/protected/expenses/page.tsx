@@ -7,7 +7,13 @@ import toast from 'react-hot-toast';
 import { formatDate, formatCurrency, formatBookingDateRange } from '@/lib/calculations';
 import { getApartmentColorMap } from '@/lib/apartmentColors';
 import { fetchAllowedApartments } from '@/lib/apartmentAccess';
-import { fetchCurrentUserRole } from '@/lib/userRole';
+import {
+  fetchCurrentUserProfile,
+  isBookingLocked,
+  notifyError,
+  showBlockedBookingPopup,
+  RESTRICTED_EXPENSE_TYPES,
+} from '@/lib/permissions';
 import { compareSortValues } from '@/lib/sort';
 import { exportToExcel } from '@/lib/exportExcel';
 import ApartmentChipFilter from '@/components/ApartmentChipFilter';
@@ -46,6 +52,9 @@ const blankFormData = {
 
 export default function ExpensesPage() {
   const [userRole, setUserRole] = useState('');
+  const [restricted, setRestricted] = useState(false);
+  // id -> display name, for the "Created by / Last edited by" audit labels.
+  const [userNames, setUserNames] = useState<Record<string, string>>({});
   const [expenses, setExpenses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -73,7 +82,15 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     fetchData();
-    fetchCurrentUserRole().then(setUserRole);
+    fetchCurrentUserProfile().then((p) => {
+      setUserRole(p.role);
+      setRestricted(p.restricted);
+    });
+    supabase.rpc('get_user_display_names').then(({ data }) => {
+      const map: Record<string, string> = {};
+      (data || []).forEach((u: any) => (map[u.id] = u.name));
+      setUserNames(map);
+    });
     // Booking phases change on the To Do screen; if this tab was left open
     // (or served from Next's client-side route cache on back-navigation),
     // catch up on refocus so the Booking allocation picker isn't stale.
@@ -92,7 +109,7 @@ export default function ExpensesPage() {
             *,
             apartment:inventory_apartments(name),
             category:inventory_expense_types(name),
-            booking:bookings(guest_name)
+            booking:bookings(guest_name, status, check_out_date)
           `)
           .order('expense_date', { ascending: false }),
         fetchAllowedApartments(),
@@ -148,6 +165,21 @@ export default function ExpensesPage() {
     ) {
       toast.error('Please fill in all required fields');
       return;
+    }
+
+    if (restricted) {
+      if (!RESTRICTED_EXPENSE_TYPES.includes(formData.expense_type)) {
+        toast.error('You can only create or edit Invoice or Payment expenses');
+        return;
+      }
+      if (!formData.booking_id) {
+        toast.error('Expenses must be linked to a booking');
+        return;
+      }
+      if (isBookingLocked(bookings.find((b) => b.id === formData.booking_id))) {
+        showBlockedBookingPopup();
+        return;
+      }
     }
 
     if (formData.booking_id) {
@@ -217,13 +249,23 @@ export default function ExpensesPage() {
       fetchData();
       setFormData(blankFormData);
     } catch (error: any) {
-      toast.error(error.message);
+      notifyError(error);
     }
   };
+
+  // Restricted users may only touch Invoice/Payment expenses tied to a
+  // booking (and only while that booking isn't blocked).
+  const canEditExpense = (exp: any) =>
+    !restricted || (RESTRICTED_EXPENSE_TYPES.includes(exp.expense_type) && !!exp.booking_id);
 
   const handleEditExpense = (id: string) => {
     const exp = expenses.find((e) => e.id === id);
     if (!exp) return;
+    if (!canEditExpense(exp)) return;
+    if (restricted && isBookingLocked(exp.booking)) {
+      showBlockedBookingPopup();
+      return;
+    }
 
     fetchBookings();
     setEditingExpenseId(id);
@@ -279,18 +321,43 @@ export default function ExpensesPage() {
     if (!editingExpenseId || !formData.attachment_url) return;
     if (!confirm('Remove this attachment?')) return;
     try {
-      await supabase.storage.from('expense-attachments').remove([formData.attachment_url]);
+      // Clear the reference first so a rejected change doesn't leave the
+      // expense pointing at a deleted file.
       const { error } = await supabase
         .from('expenses')
         .update({ attachment_url: null })
         .eq('id', editingExpenseId);
       if (error) throw error;
+      await supabase.storage.from('expense-attachments').remove([formData.attachment_url]);
 
       setFormData((prev) => ({ ...prev, attachment_url: '' }));
       toast.success('Attachment removed');
     } catch (error: any) {
-      toast.error(error.message || 'Failed to remove attachment');
+      notifyError(error, 'Failed to remove attachment');
     }
+  };
+
+  const userName = (id?: string | null) => (id ? userNames[id] || 'Unknown user' : '—');
+
+  const formatStamp = (iso?: string | null) =>
+    iso
+      ? new Date(iso).toLocaleString('en-GB', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+
+  // "Created by X on ... · Last edited by Y on ..." (stamped by the database).
+  const auditText = (exp: any) => {
+    const created = `Created by ${userName(exp.created_by)}${
+      exp.created_at ? ` on ${formatStamp(exp.created_at)}` : ''
+    }`;
+    return exp.updated_by
+      ? `${created} · Last edited by ${userName(exp.updated_by)} on ${formatStamp(exp.updated_at)}`
+      : created;
   };
 
   const toggleApartmentFilter = (id: string) => {
@@ -490,7 +557,7 @@ export default function ExpensesPage() {
                 >
                   <option value="INVOICE">Invoice</option>
                   <option value="PAYMENT">Payment</option>
-                  <option value="OWNERS EXPENSE">Owner's Expense</option>
+                  {!restricted && <option value="OWNERS EXPENSE">Owner's Expense</option>}
                 </select>
               </div>
               <div>
@@ -620,17 +687,19 @@ export default function ExpensesPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="label">Apartment{formData.booking_id ? ' *' : ''}</label>
+                <label className="label">
+                  Apartment{formData.booking_id || restricted ? ' *' : ''}
+                </label>
                 <select
                   value={formData.apartment_id}
                   onChange={(e) =>
                     setFormData({ ...formData, apartment_id: e.target.value })
                   }
                   className="select"
-                  required={!!formData.booking_id}
+                  required={!!formData.booking_id || restricted}
                 >
                   <option value="">
-                    {formData.booking_id ? 'Select Apartment' : 'General (no apartment)'}
+                    {formData.booking_id || restricted ? 'Select Apartment' : 'General (no apartment)'}
                   </option>
                   {apartments.map((apt) => (
                     <option key={apt.id} value={apt.id}>
@@ -640,21 +709,26 @@ export default function ExpensesPage() {
                 </select>
               </div>
               <div>
-                <label className="label">Booking allocation</label>
+                <label className="label">Booking allocation{restricted ? ' *' : ''}</label>
                 <select
                   value={formData.booking_id}
                   onChange={(e) =>
                     setFormData({ ...formData, booking_id: e.target.value })
                   }
                   className="select"
+                  required={restricted}
                 >
-                  <option value="">General Expense</option>
+                  {/* Restricted users can't record general expenses, and can
+                      only pick bookings that aren't blocked. */}
+                  <option value="">{restricted ? 'Select Booking' : 'General Expense'}</option>
                   {bookings
                     .filter(
                       (b) =>
                         (!formData.apartment_id || b.apartment_id === formData.apartment_id) &&
-                        ((b.status !== 'FINISHED' && b.status !== 'CANCELLED') ||
-                          b.id === formData.booking_id)
+                        (b.id === formData.booking_id ||
+                          (restricted
+                            ? !isBookingLocked(b)
+                            : b.status !== 'FINISHED' && b.status !== 'CANCELLED'))
                     )
                     .map((b) => (
                       <option key={b.id} value={b.id}>
@@ -732,6 +806,12 @@ export default function ExpensesPage() {
                 </button>
               )}
             </div>
+
+            {editingExpenseId &&
+              (() => {
+                const exp = expenses.find((e) => e.id === editingExpenseId);
+                return exp ? <p className="text-xs text-gray-500">{auditText(exp)}</p> : null;
+              })()}
 
             <div className="flex gap-3">
               <button type="submit" className="btn-primary">
@@ -839,13 +919,14 @@ export default function ExpensesPage() {
                 <SortableHeader column="vat" align="right">VAT €</SortableHeader>
                 <SortableHeader column="total" align="right">Total €</SortableHeader>
                 <SortableHeader column="guest_name">Booking</SortableHeader>
+                <th>Created by</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {sortedExpenses.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="text-center py-8 text-gray-500">
+                  <td colSpan={11} className="text-center py-8 text-gray-500">
                     No expenses recorded
                   </td>
                 </tr>
@@ -861,6 +942,14 @@ export default function ExpensesPage() {
                     <td className="text-right">{formatCurrency(exp.vat)}</td>
                     <td className="font-semibold text-right">{formatCurrency(exp.total)}</td>
                     <td>{exp.booking?.guest_name || 'General'}</td>
+                    <td className="text-sm" title={auditText(exp)}>
+                      <div>{userName(exp.created_by)}</div>
+                      {exp.updated_by && (
+                        <div className="text-xs text-gray-400">
+                          edited by {userName(exp.updated_by)}
+                        </div>
+                      )}
+                    </td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div className="flex gap-1">
                         <span className="w-6 flex justify-center">
@@ -875,18 +964,22 @@ export default function ExpensesPage() {
                             </button>
                           )}
                         </span>
-                        <button
-                          onClick={() => handleEditExpense(exp.id)}
-                          className="p-1 hover:bg-blue-100 rounded"
-                        >
-                          <Pencil size={16} className="text-blue-600" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(exp.id)}
-                          className="p-1 hover:bg-red-100 rounded"
-                        >
-                          <Trash2 size={16} className="text-red-600" />
-                        </button>
+                        {canEditExpense(exp) && (
+                          <button
+                            onClick={() => handleEditExpense(exp.id)}
+                            className="p-1 hover:bg-blue-100 rounded"
+                          >
+                            <Pencil size={16} className="text-blue-600" />
+                          </button>
+                        )}
+                        {!restricted && (
+                          <button
+                            onClick={() => handleDelete(exp.id)}
+                            className="p-1 hover:bg-red-100 rounded"
+                          >
+                            <Trash2 size={16} className="text-red-600" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -900,6 +993,7 @@ export default function ExpensesPage() {
                   <td className="text-right">{formatCurrency(expenseTotals.amount)}</td>
                   <td className="text-right">{formatCurrency(expenseTotals.vat)}</td>
                   <td className="text-right">{formatCurrency(expenseTotals.total)}</td>
+                  <td></td>
                   <td></td>
                   <td></td>
                 </tr>
@@ -957,6 +1051,7 @@ export default function ExpensesPage() {
                         <div className="text-xs text-gray-500">Booking</div>
                         <div className="font-medium">{exp.booking?.guest_name || 'General'}</div>
                       </div>
+                      <div className="col-span-full text-xs text-gray-500">{auditText(exp)}</div>
                     </div>
 
                     <div className="flex justify-end gap-1 mt-3 pt-3 border-t border-gray-100">
@@ -970,18 +1065,22 @@ export default function ExpensesPage() {
                           <Paperclip size={18} className="text-gray-600" />
                         </button>
                       )}
-                      <button
-                        onClick={() => handleEditExpense(exp.id)}
-                        className="p-1.5 hover:bg-blue-100 rounded"
-                      >
-                        <Pencil size={18} className="text-blue-600" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(exp.id)}
-                        className="p-1.5 hover:bg-red-100 rounded"
-                      >
-                        <Trash2 size={18} className="text-red-600" />
-                      </button>
+                      {canEditExpense(exp) && (
+                        <button
+                          onClick={() => handleEditExpense(exp.id)}
+                          className="p-1.5 hover:bg-blue-100 rounded"
+                        >
+                          <Pencil size={18} className="text-blue-600" />
+                        </button>
+                      )}
+                      {!restricted && (
+                        <button
+                          onClick={() => handleDelete(exp.id)}
+                          className="p-1.5 hover:bg-red-100 rounded"
+                        >
+                          <Trash2 size={18} className="text-red-600" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

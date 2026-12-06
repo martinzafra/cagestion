@@ -5,12 +5,16 @@ import { supabase } from '@/lib/supabase';
 import { calculateNights, round2 } from '@/lib/calculations';
 import toast from 'react-hot-toast';
 import Switch from './Switch';
-import { Paperclip, Plus, X } from 'lucide-react';
+import { Lock, Paperclip, Plus, X } from 'lucide-react';
+import { notifyError } from '@/lib/permissions';
 
 interface BookingFormProps {
   bookingId?: string;
   onSuccess: () => void;
   onCancel: () => void;
+  // Blocked booking opened by a restricted user: everything is shown but
+  // nothing can be changed.
+  readOnly?: boolean;
 }
 
 // Native <input type="number"> can't render thousands separators, so money
@@ -103,6 +107,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
   bookingId,
   onSuccess,
   onCancel,
+  readOnly = false,
 }) => {
   const [loading, setLoading] = useState(false);
   const [agents, setAgents] = useState<any[]>([]);
@@ -347,6 +352,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setLoading(true);
 
     try {
@@ -435,7 +441,7 @@ const BookingForm: React.FC<BookingFormProps> = ({
 
       onSuccess();
     } catch (error: any) {
-      toast.error(error.message || 'An error occurred');
+      notifyError(error);
     } finally {
       setLoading(false);
     }
@@ -460,9 +466,12 @@ const BookingForm: React.FC<BookingFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <h2 className="text-xl font-bold text-gray-900">
-        {bookingId ? 'Edit Booking' : 'Create New Booking'}
+      <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+        {readOnly && <Lock size={18} className="text-amber-700" />}
+        {readOnly ? 'View Booking (blocked)' : bookingId ? 'Edit Booking' : 'Create New Booking'}
       </h2>
+
+      <fieldset disabled={readOnly} className="space-y-6 min-w-0">
 
       {/* Row 1: Booking Info */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -836,7 +845,10 @@ const BookingForm: React.FC<BookingFormProps> = ({
         </div>
       </div>
 
-      {/* Attachments */}
+      </fieldset>
+
+      {/* Attachments - outside the fieldset so they can still be opened
+          when the form is read-only. */}
       <div>
         <label className="label">Attachments</label>
         <ul className="space-y-1 mb-2">
@@ -856,22 +868,30 @@ const BookingForm: React.FC<BookingFormProps> = ({
               >
                 {path.split('/').pop()?.replace(/^\d+-/, '')}
               </button>
-              <button
-                type="button"
-                title="Remove"
-                className="p-0.5 hover:bg-red-100 rounded"
-                onClick={async () => {
-                  if (!confirm('Remove this attachment?')) return;
-                  await supabase.storage.from('booking-attachments').remove([path]);
-                  const next = attachments.filter((a) => a !== path);
-                  setAttachments(next);
-                  if (bookingId) {
-                    await supabase.from('bookings').update({ attachments: next }).eq('id', bookingId);
-                  }
-                }}
-              >
-                <X size={14} className="text-red-600" />
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  title="Remove"
+                  className="p-0.5 hover:bg-red-100 rounded"
+                  onClick={async () => {
+                    if (!confirm('Remove this attachment?')) return;
+                    const next = attachments.filter((a) => a !== path);
+                    // Update the booking first so a rejected change (e.g. a
+                    // blocked booking) doesn't leave the file deleted.
+                    if (bookingId) {
+                      const { error } = await supabase
+                        .from('bookings')
+                        .update({ attachments: next })
+                        .eq('id', bookingId);
+                      if (error) return notifyError(error);
+                    }
+                    await supabase.storage.from('booking-attachments').remove([path]);
+                    setAttachments(next);
+                  }}
+                >
+                  <X size={14} className="text-red-600" />
+                </button>
+              )}
             </li>
           ))}
           {pendingFiles.map((file, i) => (
@@ -901,14 +921,16 @@ const BookingForm: React.FC<BookingFormProps> = ({
             e.target.value = '';
           }}
         />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="btn-secondary flex items-center gap-2 w-fit"
-        >
-          <Plus size={16} />
-          Attach File
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="btn-secondary flex items-center gap-2 w-fit"
+          >
+            <Plus size={16} />
+            Attach File
+          </button>
+        )}
       </div>
 
       {/* Buttons */}
@@ -919,15 +941,17 @@ const BookingForm: React.FC<BookingFormProps> = ({
           className="btn-secondary"
           disabled={loading}
         >
-          Cancel
+          {readOnly ? 'Close' : 'Cancel'}
         </button>
-        <button
-          type="submit"
-          className="btn-primary"
-          disabled={loading}
-        >
-          {loading ? 'Saving...' : bookingId ? 'Update Booking' : 'Create Booking'}
-        </button>
+        {!readOnly && (
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={loading}
+          >
+            {loading ? 'Saving...' : bookingId ? 'Update Booking' : 'Create Booking'}
+          </button>
+        )}
       </div>
     </form>
   );

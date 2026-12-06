@@ -5,6 +5,7 @@ import { X, Copy, Trash2, FileDown, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase, BookingGuest } from '@/lib/supabase';
 import { formatDate } from '@/lib/calculations';
+import { notifyError } from '@/lib/permissions';
 import {
   DOCUMENT_TYPE_LABELS,
   RELATIONSHIP_LABELS,
@@ -40,12 +41,21 @@ interface Props {
   onClose: () => void;
   // Fired after guests are removed so the caller can refresh its count.
   onGuestsChange?: (count: number) => void;
+  // Blocked booking opened by a restricted user: travellers can be viewed
+  // (and the XML downloaded) but not removed or edited.
+  readOnly?: boolean;
 }
 
 // Admin side of the guest self check-in: the shareable link for one booking,
 // the travellers the guests have submitted through it, and the SES XML to
 // report them to the police.
-export default function GuestCheckinModal({ bookingId, guestName, onClose, onGuestsChange }: Props) {
+export default function GuestCheckinModal({
+  bookingId,
+  guestName,
+  onClose,
+  onGuestsChange,
+  readOnly = false,
+}: Props) {
   const [token, setToken] = useState<string | null>(null);
   const [submittedAt, setSubmittedAt] = useState<string | null>(null);
   const [guests, setGuests] = useState<BookingGuest[]>([]);
@@ -127,7 +137,7 @@ export default function GuestCheckinModal({ bookingId, guestName, onClose, onGue
       setGuests(next);
       onGuestsChange?.(next.length);
     } catch (error: any) {
-      toast.error(error.message || 'Failed to remove guest');
+      notifyError(error, 'Failed to remove guest');
     }
   };
 
@@ -145,7 +155,7 @@ export default function GuestCheckinModal({ bookingId, guestName, onClose, onGue
         .eq('id', id);
       if (error) throw error;
     } catch (error: any) {
-      toast.error(error.message || 'Failed to save');
+      notifyError(error, 'Failed to save');
     }
   };
 
@@ -292,14 +302,16 @@ export default function GuestCheckinModal({ bookingId, guestName, onClose, onGue
                         <div className="font-medium text-gray-900">
                           {g.position}. {g.first_name} {g.last_name_1} {g.last_name_2 || ''}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(g)}
-                          title="Remove guest"
-                          className="p-1 hover:bg-red-100 rounded"
-                        >
-                          <Trash2 size={14} className="text-red-500" />
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(g)}
+                            title="Remove guest"
+                            className="p-1 hover:bg-red-100 rounded"
+                          >
+                            <Trash2 size={14} className="text-red-500" />
+                          </button>
+                        )}
                       </div>
                       <dl className="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto_1fr] gap-x-3 gap-y-1 mt-2">
                         {guestFields(g).map(([label, value]) => (
@@ -328,6 +340,7 @@ export default function GuestCheckinModal({ bookingId, guestName, onClose, onGue
                                   handleGuestFieldChange(g.id, 'municipality_code', e.target.value)
                                 }
                                 onBlur={(e) => persistGuestField(g.id, 'municipality_code', e.target.value)}
+                                disabled={readOnly}
                                 className="input text-sm font-mono"
                               />
                             </div>
@@ -340,6 +353,7 @@ export default function GuestCheckinModal({ bookingId, guestName, onClose, onGue
                                 value={g.postal_code ?? ''}
                                 onChange={(e) => handleGuestFieldChange(g.id, 'postal_code', e.target.value)}
                                 onBlur={(e) => persistGuestField(g.id, 'postal_code', e.target.value)}
+                                disabled={readOnly}
                                 className="input text-sm"
                               />
                             </div>

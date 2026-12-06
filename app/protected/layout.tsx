@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Navigation from '@/components/Navigation';
+import BlockedBookingModal from '@/components/BlockedBookingModal';
 import { supabase } from '@/lib/supabase';
 import toast, { Toaster } from 'react-hot-toast';
 
@@ -85,6 +86,7 @@ export default function ProtectedLayout({
   return (
     <>
       <Toaster position="top-center" containerStyle={{ top: 76 }} />
+      <BlockedBookingModal />
       <div className="min-h-screen bg-linen">
         <Navigation userRole={user.role} userName={user.full_name} />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pt-24 print:p-0 print:max-w-none">

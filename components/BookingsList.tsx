@@ -14,6 +14,8 @@ interface BookingsListProps {
   bookings: any[];
   onRefresh: () => void;
   onEdit: (id: string) => void;
+  // Restricted users can never delete bookings.
+  canDelete?: boolean;
 }
 
 type SortColumn =
@@ -46,7 +48,7 @@ function truncateText(text: string, maxLength: number): string {
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
 }
 
-const BookingsList: React.FC<BookingsListProps> = ({ bookings, onRefresh, onEdit }) => {
+const BookingsList: React.FC<BookingsListProps> = ({ bookings, onRefresh, onEdit, canDelete = true }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sortColumn, setSortColumn] = useState<SortColumn | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
@@ -215,13 +217,15 @@ const BookingsList: React.FC<BookingsListProps> = ({ bookings, onRefresh, onEdit
                   >
                     <Edit2 size={16} className="text-blue-600" />
                   </button>
-                  <button
-                    onClick={() => handleDelete(booking.id)}
-                    className="p-1 hover:bg-red-100 rounded ml-1"
-                    title="Delete"
-                  >
-                    <Trash2 size={16} className="text-red-600" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => handleDelete(booking.id)}
+                      className="p-1 hover:bg-red-100 rounded ml-1"
+                      title="Delete"
+                    >
+                      <Trash2 size={16} className="text-red-600" />
+                    </button>
+                  )}
                   {canDownloadDocs(booking) && (
                     <button
                       onClick={() => handleDownloadDocs(booking)}
@@ -334,13 +338,15 @@ const BookingsList: React.FC<BookingsListProps> = ({ bookings, onRefresh, onEdit
                   >
                     <Edit2 size={18} className="text-blue-600" />
                   </button>
-                  <button
-                    onClick={() => handleDelete(booking.id)}
-                    className="p-1.5 hover:bg-red-100 rounded"
-                    title="Delete"
-                  >
-                    <Trash2 size={18} className="text-red-600" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => handleDelete(booking.id)}
+                      className="p-1.5 hover:bg-red-100 rounded"
+                      title="Delete"
+                    >
+                      <Trash2 size={18} className="text-red-600" />
+                    </button>
+                  )}
                   {canDownloadDocs(booking) && (
                     <button
                       onClick={() => handleDownloadDocs(booking)}

@@ -10,7 +10,7 @@ import ApartmentChipFilter from '@/components/ApartmentChipFilter';
 import Switch from '@/components/Switch';
 import { getApartmentColorMap } from '@/lib/apartmentColors';
 import { fetchAllowedApartments, fetchAllApartments } from '@/lib/apartmentAccess';
-import { fetchCurrentUserRole } from '@/lib/userRole';
+import { fetchCurrentUserProfile, isBookingLocked, showBlockedBookingPopup } from '@/lib/permissions';
 import { exportToExcel } from '@/lib/exportExcel';
 import toast from 'react-hot-toast';
 
@@ -18,6 +18,7 @@ type ViewMode = 'list' | 'calendar';
 
 export default function BookingsPage() {
   const [userRole, setUserRole] = useState('');
+  const [restricted, setRestricted] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showForm, setShowForm] = useState(false);
   const [editingBookingId, setEditingBookingId] = useState<string | undefined>(undefined);
@@ -41,7 +42,10 @@ export default function BookingsPage() {
     fetchBookings();
     fetchCalendarBookings();
     fetchApartments();
-    fetchCurrentUserRole().then(setUserRole);
+    fetchCurrentUserProfile().then((p) => {
+      setUserRole(p.role);
+      setRestricted(p.restricted);
+    });
   }, []);
 
   const fetchBookings = async () => {
@@ -109,7 +113,15 @@ export default function BookingsPage() {
     setShowForm((prev) => !prev);
   };
 
+  const editingLocked =
+    restricted && !!editingBookingId && isBookingLocked(bookings.find((b) => b.id === editingBookingId));
+
   const handleEditBooking = (id: string) => {
+    // Restricted users can still open a blocked booking to look at it, but
+    // read-only, and they're told why.
+    if (restricted && isBookingLocked(bookings.find((b) => b.id === id))) {
+      showBlockedBookingPopup();
+    }
     setEditingBookingId(id);
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -221,6 +233,7 @@ export default function BookingsPage() {
             bookingId={editingBookingId}
             onSuccess={handleFormSuccess}
             onCancel={handleFormCancel}
+            readOnly={editingLocked}
           />
         </div>
       )}
@@ -335,6 +348,7 @@ export default function BookingsPage() {
               fetchCalendarBookings();
             }}
             onEdit={handleEditBooking}
+            canDelete={!restricted}
           />
         </>
       ) : (

@@ -57,6 +57,11 @@ This is a Next.js web application for tourism property management. It's built wi
 3. **Roles**:
    - **Agent**: Can view all bookings/revenue/expenses, but not manage inventory or see full reports
    - **Admin**: Full access including inventory, reports, and user management
+   - **Restricted agent** (`users.restricted = true`, currently only Karo): agent with tighter write rules, enforced in the DB (migration `20261206000000_restricted_users_and_expense_audit.sql`) and mirrored in the UI via `lib/permissions.ts`:
+     - A booking is **blocked** when status is FINISHED/DONE/CANCELLED **and** check-out is more than 15 days ago. Nothing tied to a blocked booking can be changed; the UI shows the "Blocked booking..." popup (`BlockedBookingModal`).
+     - Bookings: create/edit (not blocked), never delete. To Do: only Guest Instructions and Police Registration; Owner Invoice, CA Inv/Coll & Settlement and Expenses are view-only.
+     - Revenue & Invoicing: read-only. Expenses: create/edit only INVOICE/PAYMENT linked to a non-blocked booking; never delete.
+   - **Expense audit**: `expenses.created_by` / `updated_by` (+ timestamps) are stamped by a DB trigger for every user.
 
 4. **Formatting**:
    - All dates: ISO format (YYYY-MM-DD) in database, localized display in UI
@@ -101,7 +106,7 @@ Live in the `sajrwsfpvkitqubvzotc` Supabase project. Login accepts either email 
 
 - Admin: admin@example.com / username `admin` / laherradura
 - Agent Barbara (BM): barbara@example.com / username `barbara` / laherradura
-- Agent Karo (KW): karo@example.com / username `karo` / laherradura
+- Agent Karo (KW): karo@example.com / username `Karo` (case-sensitive) / password changed by the owner — restricted user
 
 ## Performance Notes
 

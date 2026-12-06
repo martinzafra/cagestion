@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import { formatDate, formatCurrency, round2 } from '@/lib/calculations';
 import { getApartmentColorMap } from '@/lib/apartmentColors';
 import { fetchAllowedApartments } from '@/lib/apartmentAccess';
-import { fetchCurrentUserRole } from '@/lib/userRole';
+import { fetchCurrentUserProfile } from '@/lib/permissions';
 import { compareSortValues } from '@/lib/sort';
 import { exportToExcel } from '@/lib/exportExcel';
 import ApartmentChipFilter from '@/components/ApartmentChipFilter';
@@ -42,6 +42,7 @@ const blankFormData = {
 
 export default function RevenuePage() {
   const [userRole, setUserRole] = useState('');
+  const [restricted, setRestricted] = useState(false);
   const [revenues, setRevenues] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -68,7 +69,10 @@ export default function RevenuePage() {
 
   useEffect(() => {
     fetchData();
-    fetchCurrentUserRole().then(setUserRole);
+    fetchCurrentUserProfile().then((p) => {
+      setUserRole(p.role);
+      setRestricted(p.restricted);
+    });
   }, []);
 
   const fetchData = async () => {
@@ -414,18 +418,21 @@ export default function RevenuePage() {
               Export
             </button>
           )}
-          <button
-            onClick={() => {
-              setEditingRevenueId(undefined);
-              setFormData(blankFormData);
-              setPendingAttachmentFile(null);
-              setShowForm((prev) => !prev);
-            }}
-            className="btn-primary flex items-center gap-2"
-          >
-            <Plus size={18} />
-            New Entry
-          </button>
+          {/* Restricted users: Revenue & Invoicing is read-only. */}
+          {!restricted && (
+            <button
+              onClick={() => {
+                setEditingRevenueId(undefined);
+                setFormData(blankFormData);
+                setPendingAttachmentFile(null);
+                setShowForm((prev) => !prev);
+              }}
+              className="btn-primary flex items-center gap-2"
+            >
+              <Plus size={18} />
+              New Entry
+            </button>
+          )}
         </div>
       </div>
 
@@ -939,18 +946,22 @@ export default function RevenuePage() {
                             </button>
                           )}
                         </span>
-                        <button
-                          onClick={() => handleEditRevenue(rev.id)}
-                          className="p-1 hover:bg-blue-100 rounded"
-                        >
-                          <Pencil size={16} className="text-blue-600" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(rev.id)}
-                          className="p-1 hover:bg-red-100 rounded"
-                        >
-                          <Trash2 size={16} className="text-red-600" />
-                        </button>
+                        {!restricted && (
+                          <>
+                            <button
+                              onClick={() => handleEditRevenue(rev.id)}
+                              className="p-1 hover:bg-blue-100 rounded"
+                            >
+                              <Pencil size={16} className="text-blue-600" />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(rev.id)}
+                              className="p-1 hover:bg-red-100 rounded"
+                            >
+                              <Trash2 size={16} className="text-red-600" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1032,18 +1043,22 @@ export default function RevenuePage() {
                         <Paperclip size={18} className="text-gray-600" />
                       </button>
                     )}
-                    <button
-                      onClick={() => handleEditRevenue(rev.id)}
-                      className="p-1.5 hover:bg-blue-100 rounded"
-                    >
-                      <Pencil size={18} className="text-blue-600" />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(rev.id)}
-                      className="p-1.5 hover:bg-red-100 rounded"
-                    >
-                      <Trash2 size={18} className="text-red-600" />
-                    </button>
+                    {!restricted && (
+                      <>
+                        <button
+                          onClick={() => handleEditRevenue(rev.id)}
+                          className="p-1.5 hover:bg-blue-100 rounded"
+                        >
+                          <Pencil size={18} className="text-blue-600" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(rev.id)}
+                          className="p-1.5 hover:bg-red-100 rounded"
+                        >
+                          <Trash2 size={18} className="text-red-600" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))

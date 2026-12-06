@@ -7,10 +7,12 @@ interface StatusSquareProps {
   value: string; // 'TO BE DONE' | 'DONE' | 'SENT' | 'NA'
   doneValue: 'DONE' | 'SENT';
   onChange: (next: string) => void;
+  // View-only (e.g. columns a restricted user may see but not change).
+  disabled?: boolean;
 }
 
 // Tri-state toggle: click cycles TO BE DONE -> NA -> DONE/SENT -> ...
-export default function StatusSquare({ value, doneValue, onChange }: StatusSquareProps) {
+export default function StatusSquare({ value, doneValue, onChange, disabled = false }: StatusSquareProps) {
   const cycle = () => {
     const next =
       value === 'TO BE DONE' ? 'NA' : value === 'NA' ? doneValue : 'TO BE DONE';
@@ -25,8 +27,9 @@ export default function StatusSquare({ value, doneValue, onChange }: StatusSquar
     <button
       type="button"
       onClick={cycle}
-      title={`${label} — click to change`}
-      className="inline-flex items-center justify-center"
+      disabled={disabled}
+      title={disabled ? `${label} — view only` : `${label} — click to change`}
+      className="inline-flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-60"
     >
       <span
         className={`w-6 h-6 rounded border-2 flex items-center justify-center transition ${

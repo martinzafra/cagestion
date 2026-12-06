@@ -10,7 +10,12 @@ import { ChevronUp, ChevronDown, ChevronRight, Plus, Image as ImageIcon, Papercl
 import Switch from '@/components/Switch';
 import GuestCheckinModal from '@/components/GuestCheckinModal';
 import { fetchAllowedApartments } from '@/lib/apartmentAccess';
-import { fetchCurrentUserRole } from '@/lib/userRole';
+import {
+  fetchCurrentUserProfile,
+  isBookingLocked,
+  notifyError,
+  showBlockedBookingPopup,
+} from '@/lib/permissions';
 import { compareSortValues } from '@/lib/sort';
 import { exportToExcel } from '@/lib/exportExcel';
 import { getPlatformBadge } from '@/lib/platformBadge';
@@ -114,6 +119,7 @@ function computeTodoStatus(b: BookingRow): string {
 
 export default function TodoPage() {
   const [userRole, setUserRole] = useState('');
+  const [restricted, setRestricted] = useState(false);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [apartments, setApartments] = useState<any[]>([]);
   // Booking IDs with at least one Revenue entry - CA Inv/Coll & Settlement
@@ -140,7 +146,10 @@ export default function TodoPage() {
     fetchBookings();
     fetchApartments();
     fetchRevenueBookingIds();
-    fetchCurrentUserRole().then(setUserRole);
+    fetchCurrentUserProfile().then((p) => {
+      setUserRole(p.role);
+      setRestricted(p.restricted);
+    });
     // Revenue is assigned from a different screen - catch up on refocus so
     // the Sent restriction isn't left stale.
     const handleFocus = () => fetchRevenueBookingIds();
@@ -315,8 +324,24 @@ export default function TodoPage() {
         prev.map((b) => (b.id === id ? { ...b, ...updates } : b))
       );
     } catch (error: any) {
-      toast.error(error.message || 'Update failed');
+      notifyError(error, 'Update failed');
     }
+  };
+
+  // Restricted users: Owner Invoice, CA Inv/Coll & Settlement and Expenses
+  // are view-only, and nothing on a blocked booking can change. The database
+  // enforces the same; this just answers before the round-trip.
+  const canChange = (booking: BookingRow, adminOnlyColumn = false): boolean => {
+    if (!restricted) return true;
+    if (adminOnlyColumn) {
+      toast.error('Only an administrator can change this column');
+      return false;
+    }
+    if (isBookingLocked(booking)) {
+      showBlockedBookingPopup();
+      return false;
+    }
+    return true;
   };
 
   const handleTaskStatusChange = (
@@ -325,6 +350,7 @@ export default function TodoPage() {
     dateField: 'platform_invoice_date' | 'final_liquidation_date' | null,
     value: string
   ) => {
+    if (!canChange(booking, field === 'platform_invoice' || field === 'final_liquidation')) return;
     if (field === 'final_liquidation' && value === 'SENT' && !revenueBookingIds.has(booking.id)) {
       toast.error('Assign Revenue to this booking before marking CA Inv/Coll & Settlement as Sent');
       // Sent is unreachable without Revenue, so skip past it (NA -> Sent
@@ -359,6 +385,7 @@ export default function TodoPage() {
   };
 
   const handleInvExpToggle = (booking: BookingRow) => {
+    if (!canChange(booking, true)) return;
     updateBooking(booking.id, { inv_exp_done: !booking.inv_exp_done });
   };
 
@@ -372,6 +399,7 @@ export default function TodoPage() {
 
   const handlePoliceFileChange = async (booking: BookingRow, file?: File) => {
     if (!file) return;
+    if (!canChange(booking)) return;
     const toastId = toast.loading('Uploading photo...');
     try {
       // Phone camera captures can come without a usable extension in the name.
@@ -403,6 +431,7 @@ export default function TodoPage() {
 
   const handleDeletePoliceFile = async (booking: BookingRow) => {
     if (!booking.police_registration_file) return;
+    if (!canChange(booking)) return;
     if (!confirm('Remove this photo?')) return;
     try {
       await supabase.storage
@@ -713,6 +742,7 @@ export default function TodoPage() {
                         <StatusSquare
                           value={b.platform_invoice}
                           doneValue="SENT"
+                          disabled={restricted}
                           onChange={(value) =>
                             handleTaskStatusChange(
                               b,
@@ -755,6 +785,7 @@ export default function TodoPage() {
                           <StatusSquare
                             value={b.final_liquidation}
                             doneValue="SENT"
+                            disabled={restricted}
                             onChange={(value) =>
                               handleTaskStatusChange(
                                 b,
@@ -770,8 +801,9 @@ export default function TodoPage() {
                         <button
                           type="button"
                           onClick={() => handleInvExpToggle(b)}
-                          title={`Expenses ${b.inv_exp_done ? 'done' : 'pending'} — click to change`}
-                          className="inline-flex items-center justify-center"
+                          disabled={restricted}
+                          title={`Expenses ${b.inv_exp_done ? 'done' : 'pending'} — ${restricted ? 'view only' : 'click to change'}`}
+                          className="inline-flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <span
                             className={`w-6 h-6 rounded border-2 flex items-center justify-center transition ${
@@ -917,6 +949,7 @@ export default function TodoPage() {
                       <StatusSquare
                         value={b.platform_invoice}
                         doneValue="SENT"
+                        disabled={restricted}
                         onChange={(value) =>
                           handleTaskStatusChange(b, 'platform_invoice', 'platform_invoice_date', value)
                         }
@@ -955,6 +988,7 @@ export default function TodoPage() {
                         <StatusSquare
                           value={b.final_liquidation}
                           doneValue="SENT"
+                          disabled={restricted}
                           onChange={(value) =>
                             handleTaskStatusChange(b, 'final_liquidation', 'final_liquidation_date', value)
                           }
@@ -966,8 +1000,9 @@ export default function TodoPage() {
                       <button
                         type="button"
                         onClick={() => handleInvExpToggle(b)}
-                        title={`Expenses ${b.inv_exp_done ? 'done' : 'pending'} — click to change`}
-                        className="inline-flex items-center justify-center"
+                        disabled={restricted}
+                        title={`Expenses ${b.inv_exp_done ? 'done' : 'pending'} — ${restricted ? 'view only' : 'click to change'}`}
+                        className="inline-flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <span
                           className={`w-6 h-6 rounded border-2 flex items-center justify-center transition ${
@@ -995,6 +1030,7 @@ export default function TodoPage() {
         <GuestCheckinModal
           bookingId={checkinBooking.id}
           guestName={checkinBooking.guest_name}
+          readOnly={restricted && isBookingLocked(checkinBooking)}
           onClose={() => setCheckinBooking(null)}
           onGuestsChange={(count) =>
             setBookings((prev) =>
