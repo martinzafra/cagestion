@@ -591,6 +591,7 @@ export default function ExpensesPage() {
                 <MoneyInput
                   value={formData.amount}
                   onValueChange={(amount) => setFormData({ ...formData, amount })}
+                  allowNegative
                   className="input"
                   required
                 />
@@ -600,6 +601,7 @@ export default function ExpensesPage() {
                 <MoneyInput
                   value={formData.vat}
                   onValueChange={(vat) => setFormData({ ...formData, vat })}
+                  allowNegative
                   className="input"
                 />
               </div>

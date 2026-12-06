@@ -9,6 +9,8 @@ interface MoneyInputProps {
   disabled?: boolean;
   required?: boolean;
   className?: string;
+  // Lets a leading "-" through, e.g. for credit notes entered as expenses.
+  allowNegative?: boolean;
 }
 
 // Native <input type="number"> only accepts "." as the decimal separator, so
@@ -22,6 +24,7 @@ const MoneyInput: React.FC<MoneyInputProps> = ({
   disabled,
   required,
   className,
+  allowNegative,
 }) => {
   const [focused, setFocused] = useState(false);
   const [rawText, setRawText] = useState('');
@@ -40,7 +43,8 @@ const MoneyInput: React.FC<MoneyInputProps> = ({
       value={displayValue}
       onChange={(e) => {
         const next = e.target.value;
-        if (!/^\d*[.,]?\d*$/.test(next)) return;
+        const pattern = allowNegative ? /^-?\d*[.,]?\d*$/ : /^\d*[.,]?\d*$/;
+        if (!pattern.test(next)) return;
         setRawText(next);
         const parsed = parseFloat(next.replace(',', '.'));
         onValueChange(Number.isNaN(parsed) ? 0 : parsed);
